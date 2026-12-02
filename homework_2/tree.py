@@ -341,10 +341,7 @@ class DecisionTree(BaseEstimator):
     def _leaf_value(self, y):
 
         # YOUR CODE HERE
-        
-        if self.criterion == "variance":
-            return float(np.mean())
-        return float(np.median(y))
+       raise NotImplementedError("TreeClassifier and TreeRegressor define _leaf_value")
 
     # ------------------------------------------------------------ 5. predictions (1.5 points)
 
