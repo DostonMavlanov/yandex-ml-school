@@ -45,7 +45,9 @@ def squared_distances(X, centers):
     number, so clip the result at 0 if you use it.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    differences = X[:, np.newaxis, :] - centers[np.newaxis, :, :]
+    return np.sum(differences**2, axis=2)
+    
 
 
 def assign_clusters(X, centers):
@@ -64,7 +66,10 @@ def assign_clusters(X, centers):
                 centre. Its sum is the inertia.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    distances = squared_distances(X, centers)
+    labels = np.argmin(distances, axis=1)
+    sq_dist = distances[np.arange(len(X)), labels]
+    return labels, sq_dist
 
 
 def update_centers(X, labels, n_clusters, sq_dist):
@@ -88,8 +93,21 @@ def update_centers(X, labels, n_clusters, sq_dist):
     np.argsort(-sq_dist, kind="stable") lists the rows from the farthest. Do not change X.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    new_centers = np.zeros((n_clusters, X.shape[1]))
+    empty_clusters = []
+    for j in range(n_clusters):
+        in_cluster = labels == j
+        if np.any(in_cluster):
+            new_centers[j] = X[in_cluster].mean(axis=0)
+        else:
+            empty_clusters.append(j)
+    
+    if empty_clusters:
 
+        farthest_first = np.argsort(-sq_dist, kind="stable")
+        for position, j in enumerate(empty_clusters):
+            new_centers[j] = X[farthest_first[position]]
+    return new_centers
 
 # ---------------------------------------------------------------- 2. initialisation (1 point)
 
@@ -131,11 +149,24 @@ def kmeans_plus_plus(X, n_clusters, rng):
         new array (a change of it must not change X).
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    n = len(X)
+    centers = np.empty((n_clusters, X.shape[1]))
+    centers[0] = X[rng.integers(n)]
+
+    D2 = np.sum((X - centers[0]) ** 2, axis=1)
+
+    for j in range(1, n_clusters):
+        total = D2.sum()
+        if total > 0:
+            next_index = rng.choice(n, p = D2 / total)
+        else:
+            next_index = rng.integers(n)
+        centers[j] = X[next_index]
+        D2 = np.minimum(D2, np.sum((X - centers[j]) ** 2, axis=1))
+    return centers
 
 
 # ---------------------------------------------------------------- k-means
-
 
 class KMeans(ClusterMixin, TransformerMixin, BaseEstimator):
     """k-means clustering with Lloyd's algorithm.
@@ -207,7 +238,19 @@ class KMeans(ClusterMixin, TransformerMixin, BaseEstimator):
         belong to the centres you return.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        threshold = self.tol * np.mean(np.var(X, axis=0))
+        n_iter = 0
+        for iteration in range(1, self.max_iter + 1):
+            labels, sq_dist = assign_clusters(X, centers)
+            new_centers = update_centers(X, labels, self.n_clusters, sq_dist)
+            shift = np.sum((new_centers - centers) ** 2)
+            centers = new_centers
+            n_iter = iteration
+            if shift <= threshold:
+                break
+        labels, sq_dist = assign_clusters(X, centers)
+        return centers, labels, float(np.sum(sq_dist)), n_iter
+    
 
     def fit(self, X, y=None):
         """Cluster the rows of X.
@@ -228,7 +271,20 @@ class KMeans(ClusterMixin, TransformerMixin, BaseEstimator):
         """
         X = self._check_input(X)
         # YOUR CODE HERE
-        raise NotImplementedError
+        rng = np.random.default_rng(self.random_state)
+        n_runs = self.n_init if isinstance(self.init, str) else 1 
+
+        best = None
+        for _ in range(n_runs):
+            initial_centers = self._init_centers(X, rng)
+            run = self._lloyd(X, initial_centers)
+            if best is None or run[2] < best[2]:
+                best = run
+        centers, labels, inertia, n_iter = best
+        self.cluster_centers_ = centers
+        self.labels_ = labels
+        self.inertia_ = float(inertia)
+        self.n_iter_ = int(n_iter)   
         return self
 
     # ------------------------------------------------------------ written for you
@@ -295,8 +351,11 @@ def flip_signs(components):
         np.ndarray of shape (k, d), a new array: every row has its largest absolute entry > 0.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
-
+    components = np.asarray(components, dtype=float)
+    largest_position = np.argmax(np.abs(components), axis=1)
+    signs = np.sign(components[np.arange(len(components)), largest_position])
+    signs[signs == 0] = 1
+    return components * signs[:, np.newaxis]
 
 # ---------------------------------------------------------------- 5. power iteration (part, 2 points)
 
@@ -322,7 +381,19 @@ def power_iteration(A, n_iter, tol, rng):
     Use only products of A with vectors here: no np.linalg.eig, eigh or svd.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    v = rng.normal(size=A.shape[0])
+    v = v / np.linalg.norm(v)
+    for _ in range(n_iter):
+        w = A @ v
+        length = np.linalg.norm(w)
+        if length == 0:
+            break #A @ v = 0: v is an eigenvector with eigenvalue 0
+        w = w / length
+        if np.linalg.norm(w - v) < tol:
+            v = w
+            break
+        v = w
+    return float(v @ A @ v), v
 
 
 # ---------------------------------------------------------------- PCA
@@ -401,7 +472,15 @@ class PCA(TransformerMixin, BaseEstimator):
             n_components: int, the number of components k.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        n = X_centered.shape[0]
+        _, S, Vt = np.linalg.svd(X_centered, full_matrices=False)
+        all_variances = S ** 2 / (n - 1)  # eigenvalues of the covariance matrix
+        total_variance = np.sum(all_variances)
+
+        self.components_ = flip_signs(Vt[:n_components])
+        self.explained_variance_ = all_variances[:n_components]
+        self.explained_variance_ratio_ = self.explained_variance_ / total_variance
+        self.singular_values_ = S[:n_components].copy()
 
     def _fit_power(self, X_centered, n_components):
         """The same attributes as _fit_svd, found with power iteration and deflation.
@@ -419,7 +498,24 @@ class PCA(TransformerMixin, BaseEstimator):
             n_components: int, the number of components k.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        n, d = X_centered.shape
+        C = X_centered.T @ X_centered / (n - 1)
+        total_variance = np.trace(C)  # of the first C, before any deflation
+        rng = np.random.default_rng(self.random_state)
+
+        eigenvalues = np.zeros(n_components)
+        eigenvectors = np.zeros((n_components, d))
+        for j in range(n_components):
+            lam, v = power_iteration(C, self.n_iter, self.tol, rng)
+            eigenvalues[j] = lam
+            eigenvectors[j] = v
+            C = C - lam * np.outer(v, v)  # deflation: remove the found direction
+
+        self.components_ = flip_signs(eigenvectors)
+        self.explained_variance_ = eigenvalues
+        self.explained_variance_ratio_ = eigenvalues / total_variance
+        # rounding can make a zero eigenvalue slightly negative; clip it so sqrt gives 0, not nan
+        self.singular_values_ = np.sqrt(np.maximum(eigenvalues, 0) * (n - 1))
 
     def transform(self, X):
         """The coordinates of the rows of X along the components.
@@ -432,7 +528,9 @@ class PCA(TransformerMixin, BaseEstimator):
         """
         X = self._check_fitted_input(X, self.mean_.shape[0])
         # YOUR CODE HERE
-        raise NotImplementedError
+        X = self._check_fitted_input(X, self.mean_.shape[0])
+        return (X - self.mean_) @ self.components_.T
+    
 
     def inverse_transform(self, Z):
         """Rows back in the original space from their coordinates.
@@ -447,7 +545,8 @@ class PCA(TransformerMixin, BaseEstimator):
         """
         Z = self._check_fitted_input(Z, self.n_components_)
         # YOUR CODE HERE
-        raise NotImplementedError
+        Z = self._check_fitted_input(Z, self.n_components_)
+        return Z @ self.components_ + self.mean_
 
     def _check_fitted_input(self, X, n_columns):
         if getattr(self, "components_", None) is None:
